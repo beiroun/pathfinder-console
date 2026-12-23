@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 // Copyright (c) 2026 Andrei Baranov (84softworks). Licensed under the Business Source License 1.1 - see LICENSE.
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  Alert,
-  Button,
-  Loader,
-  SegmentedControl,
-  Select,
-  Table,
-  Text,
-  TextInput
-} from '@mantine/core';
+import { Alert, Button, Loader, SegmentedControl, Select, Text, TextInput } from '@mantine/core';
 import { BarChart } from '@mantine/charts';
 import { IconArrowDownRight, IconArrowUpRight, IconChartBar, IconTable } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router';
@@ -25,7 +16,7 @@ import { describeApiError } from '@/shared/apiErrors';
 import { qrCodePath } from '@/shared/navigation';
 import { formatServerTime } from '@/shared/serverTime';
 import { useIsPhone } from '@/shared/useIsPhone';
-import type { CodeScans, ScanReport } from '@/types';
+import type { CodeScans, DayScans, ScanReport } from '@/types';
 
 import {
   addDays,
@@ -51,6 +42,8 @@ import {
 import './stats.css';
 
 const allCodes = '';
+
+const dayTableProps = { stickyHeader: true } as const;
 
 interface StatsFilters {
   period: PeriodPreset;
@@ -338,6 +331,36 @@ function DailyChart({ report }: { report: ScanReport }) {
     const short = new Map(rows.map(row => [row.longLabel, formatShortDay(row.day, locale)]));
     return { data: rows, shortOf: (label: string) => short.get(label) ?? label };
   }, [report.by_day, locale]);
+  const dayColumns = useMemo(
+    (): TableColumn<DayScans>[] => [
+      {
+        key: 'day',
+        title: copy.daily.day,
+        minWidth: 140,
+        priority: 1,
+        render: day => formatLongDay(day.day, locale)
+      },
+      ...statsPlatforms.map((platform): TableColumn<DayScans> => ({
+        key: platform.key,
+        title: copy.devices[platform.key],
+        width: 130,
+        priority: 2,
+        align: 'right',
+        render: day => (
+          <span className="pf-stats__num">{formatCount(day[platform.key], locale)}</span>
+        )
+      })),
+      {
+        key: 'total',
+        title: copy.daily.total,
+        width: 130,
+        priority: 1,
+        align: 'right',
+        render: day => <span className="pf-stats__num">{formatCount(day.total, locale)}</span>
+      }
+    ],
+    [copy, locale]
+  );
   const series = statsPlatforms.map(platform => ({
     name: platform.key,
     label: copy.devices[platform.key],
@@ -365,34 +388,13 @@ function DailyChart({ report }: { report: ScanReport }) {
         <p className="pf-stats__empty">{copy.noScans}</p>
       ) : asTable ? (
         <div className="pf-stats__table-scroll">
-          <Table highlightOnHover stickyHeader>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{copy.daily.day}</Table.Th>
-                {statsPlatforms.map(platform => (
-                  <Table.Th key={platform.key} ta="right">
-                    {copy.devices[platform.key]}
-                  </Table.Th>
-                ))}
-                <Table.Th ta="right">{copy.daily.total}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {report.by_day.map(day => (
-                <Table.Tr key={day.day}>
-                  <Table.Td>{formatLongDay(day.day, locale)}</Table.Td>
-                  {statsPlatforms.map(platform => (
-                    <Table.Td key={platform.key} ta="right" className="pf-stats__num">
-                      {formatCount(day[platform.key], locale)}
-                    </Table.Td>
-                  ))}
-                  <Table.Td ta="right" className="pf-stats__num">
-                    {formatCount(day.total, locale)}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <AdaptiveTable
+            tableId="stats.by-day"
+            rows={report.by_day}
+            columns={dayColumns}
+            rowKey={day => day.day}
+            tableProps={dayTableProps}
+          />
         </div>
       ) : (
         <BarChart

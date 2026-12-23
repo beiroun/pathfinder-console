@@ -6,10 +6,18 @@ import { IconArrowDown, IconArrowUp, IconArrowsSort } from '@tabler/icons-react'
 import { useNavigate } from 'react-router';
 
 import { ColumnResizeHandle } from '@/components/AdaptiveTable/ColumnResizeHandle';
-import { ColumnsFitMenu } from '@/components/AdaptiveTable/ColumnsFitMenu';
+import {
+  arrangeColumns,
+  isChoosable,
+  isDefaultLayout,
+  menuTitleOf,
+  orderColumns
+} from '@/components/AdaptiveTable/columnLayout';
+import { ColumnsMenu, type ColumnsMenuItem } from '@/components/AdaptiveTable/ColumnsMenu';
 import { fitColumns, type FittedColumn } from '@/components/AdaptiveTable/fitColumns';
 import type { ColumnWidths, TableColumn, TableSort } from '@/components/AdaptiveTable/tableColumns';
 import { useElementWidth } from '@/components/AdaptiveTable/useElementWidth';
+import { useStoredColumnLayout } from '@/components/AdaptiveTable/useStoredColumnLayout';
 import { useStoredColumnWidths } from '@/components/AdaptiveTable/useStoredColumnWidths';
 import { useLang } from '@/i18n/LangContext';
 import './adaptiveTable.css';
@@ -122,8 +130,8 @@ interface HeaderCellProps<Row> {
   onPreviewWidths: (widths: ColumnWidths) => void;
   onCommitWidths: () => void;
   onResetWidth: (key: string) => void;
-  /** The last heading carries the columns menu in its corner. */
-  columnsMenu?: ReactNode;
+  /** The last heading leaves its corner to the columns menu. */
+  hasColumnsMenu: boolean;
 }
 
 function HeaderCell<Row>({
@@ -134,7 +142,7 @@ function HeaderCell<Row>({
   onPreviewWidths,
   onCommitWidths,
   onResetWidth,
-  columnsMenu
+  hasColumnsMenu
 }: HeaderCellProps<Row>) {
   const { t } = useLang();
   const { column, width } = fitted;
@@ -157,7 +165,7 @@ function HeaderCell<Row>({
   return (
     <Table.Th
       ta={column.align}
-      data-with-columns-menu={columnsMenu ? true : undefined}
+      data-with-columns-menu={hasColumnsMenu || undefined}
       aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}
     >
       {sortable ? (
@@ -172,7 +180,6 @@ function HeaderCell<Row>({
       ) : (
         heading
       )}
-      {columnsMenu}
       {next && (
         <ColumnResizeHandle
           columnKey={column.key}
@@ -212,15 +219,20 @@ export function AdaptiveTable<Row>({
   const [boxRef, boxWidth] = useElementWidth<HTMLDivElement>();
   const { widths, previewWidths, commitWidths, resetWidth, resetAllWidths } =
     useStoredColumnWidths(tableId);
+  const { layout, setColumnShown, setColumnOrder, resetLayout } = useStoredColumnLayout(tableId);
+  const arrangedColumns = useMemo(() => arrangeColumns(columns, layout), [columns, layout]);
 
-  const fit = useMemo(() => fitColumns(columns, widths, boxWidth), [columns, widths, boxWidth]);
+  const fit = useMemo(
+    () => fitColumns(arrangedColumns, widths, boxWidth, layout.pinned),
+    [arrangedColumns, layout.pinned, widths, boxWidth]
+  );
 
   // Rows redraw only when the set of columns changes, not on every width
   const hiddenKeys = fit.hidden.map(column => column.key).join('\n');
   const visibleColumns = useMemo(() => {
     const hidden = new Set(hiddenKeys.split('\n'));
-    return columns.filter(column => !hidden.has(column.key));
-  }, [columns, hiddenKeys]);
+    return arrangedColumns.filter(column => !hidden.has(column.key));
+  }, [arrangedColumns, hiddenKeys]);
 
   const onNavigate = useCallback(
     (href: string, newTab: boolean) => {
@@ -234,11 +246,30 @@ export function AdaptiveTable<Row>({
   );
 
   const hasOperatorWidths = columns.some(column => widths[column.key] !== undefined);
+  const menuItems = useMemo(() => {
+    const visibleKeys = new Set(visibleColumns.map(column => column.key));
+    const hidden = new Set(hiddenKeys.split('\n'));
+    return orderColumns(columns, layout.order)
+      .filter(isChoosable)
+      .map((column): ColumnsMenuItem => ({
+        key: column.key,
+        title: menuTitleOf(column),
+        state: visibleKeys.has(column.key)
+          ? 'shown'
+          : hidden.has(column.key)
+            ? 'not-fitting'
+            : 'hidden'
+      }));
+  }, [columns, layout.order, visibleColumns, hiddenKeys]);
   const columnsMenu =
-    fit.hidden.length > 0 || hasOperatorWidths ? (
-      <ColumnsFitMenu
-        hiddenTitles={fit.hidden.map(column => ({ key: column.key, title: column.title }))}
+    menuItems.length > 1 ? (
+      <ColumnsMenu
+        items={menuItems}
+        isLayoutChanged={!isDefaultLayout(layout)}
         hasOperatorWidths={hasOperatorWidths}
+        onShownChange={setColumnShown}
+        onOrderChange={setColumnOrder}
+        onResetLayout={resetLayout}
         onResetWidths={resetAllWidths}
       />
     ) : undefined;
@@ -264,9 +295,11 @@ export function AdaptiveTable<Row>({
                 onPreviewWidths={previewWidths}
                 onCommitWidths={commitWidths}
                 onResetWidth={resetWidth}
-                columnsMenu={index === lastIndex ? columnsMenu : undefined}
+                hasColumnsMenu={index === lastIndex && columnsMenu !== undefined}
               />
             ))}
+            {/* A place of its own: inside a heading the menu would close as soon as the last column changes */}
+            {columnsMenu && <td className="pf-table__columns-cell">{columnsMenu}</td>}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>

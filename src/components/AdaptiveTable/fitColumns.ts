@@ -75,11 +75,13 @@ const squeezed = <Row>(
  * right) until the rest fit, then shares the free width among the growing columns. Strict order: a less important
  * column never stays while a more important one is hidden. Columns of priority 1 are never hidden; when even they
  * do not fit they shrink down to their floors (the cells wrap) – the table never scrolls sideways.
+ * `pinned` – the columns the operator switched on (the latest last): they leave after all the others.
  */
 export function fitColumns<Row>(
   columns: TableColumn<Row>[],
   widths: ColumnWidths,
-  boxWidth: number
+  boxWidth: number,
+  pinned: readonly string[] = []
 ): ColumnsFit<Row> {
   const requested = new Map(columns.map(column => [column.key, requestedWidthOf(column, widths)]));
   const widthOf = (column: TableColumn<Row>) => requested.get(column.key) ?? minColumnWidth;
@@ -92,7 +94,12 @@ export function fitColumns<Row>(
   const hidingOrder = columns
     .map((column, index) => ({ column, index, priority: column.priority ?? defaultColumnPriority }))
     .filter(entry => entry.priority > 1)
-    .sort((a, b) => b.priority - a.priority || b.index - a.index);
+    .sort(
+      (a, b) =>
+        pinned.indexOf(a.column.key) - pinned.indexOf(b.column.key) ||
+        b.priority - a.priority ||
+        b.index - a.index
+    );
 
   const hiddenKeys = new Set<string>();
   let total = sumOf(columns.map(widthOf));
